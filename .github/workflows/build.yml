@@ -1,0 +1,250 @@
+name: Crear APK
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Escribir el proyecto
+        run: |
+          mkdir -p app/src/main/java/com/milauncher
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.7.3' }
+          android {
+              namespace 'com.milauncher'
+              compileSdk 35
+              defaultConfig {
+                  applicationId 'com.milauncher'
+                  minSdk 26
+                  targetSdk 35
+                  versionCode 1
+                  versionName '0.1'
+              }
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <queries>
+                  <intent>
+                      <action android:name="android.intent.action.MAIN" />
+                      <category android:name="android.intent.category.LAUNCHER" />
+                  </intent>
+              </queries>
+              <application android:label="Mi Launcher"
+                  android:theme="@android:style/Theme.Material.NoActionBar">
+                  <activity android:name=".MainActivity" android:exported="true"
+                      android:launchMode="singleTask">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.HOME" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/com/milauncher/MainActivity.java <<'EOF'
+          package com.milauncher;
+
+          import android.app.Activity;
+          import android.content.*;
+          import android.content.pm.ResolveInfo;
+          import android.graphics.Color;
+          import android.graphics.drawable.GradientDrawable;
+          import android.os.Bundle;
+          import android.speech.RecognizerIntent;
+          import android.text.*;
+          import android.view.*;
+          import android.widget.*;
+          import java.util.*;
+
+          public class MainActivity extends Activity {
+              // Aquí se editan los temas: cada línea son dos colores de fondo
+              static final String[][] TEMAS = {
+                  {"#1B2A6B", "#0E8C92"}, {"#4A1C6F", "#D4537A"}, {"#0F3D2E", "#C28A2C"}
+              };
+              final List<ResolveInfo> todas = new ArrayList<>();
+              final List<ResolveInfo> visibles = new ArrayList<>();
+              LinearLayout fondo;
+              EditText buscar;
+              BaseAdapter adaptador;
+
+              int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
+              GradientDrawable cristal(int color, int radio) {
+                  GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                      new int[]{ (color & 0x00FFFFFF) | 0xB0000000, (color & 0x00FFFFFF) | 0x40000000 });
+                  g.setCornerRadius(dp(radio));
+                  g.setStroke(dp(1), 0x80FFFFFF);
+                  return g;
+              }
+
+              String nombre(ResolveInfo r) { return r.loadLabel(getPackageManager()).toString(); }
+
+              void pintarTema() {
+                  int t = getPreferences(MODE_PRIVATE).getInt("tema", 0) % TEMAS.length;
+                  fondo.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                      new int[]{ Color.parseColor(TEMAS[t][0]), Color.parseColor(TEMAS[t][1]) }));
+              }
+
+              void filtrar(String texto) {
+                  visibles.clear();
+                  for (ResolveInfo r : todas)
+                      if (nombre(r).toLowerCase().contains(texto.toLowerCase())) visibles.add(r);
+                  adaptador.notifyDataSetChanged();
+              }
+
+              void abrir(ResolveInfo r) {
+                  Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                      .setClassName(r.activityInfo.packageName, r.activityInfo.name)
+                      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                  startActivity(i);
+              }
+
+              Button boton(String texto) {
+                  Button b = new Button(this);
+                  b.setText(texto);
+                  b.setTextColor(Color.WHITE);
+                  b.setAllCaps(false);
+                  b.setBackground(cristal(Color.WHITE & 0x88FFFFFF, 20));
+                  return b;
+              }
+
+              @Override protected void onCreate(Bundle s) {
+                  super.onCreate(s);
+                  fondo = new LinearLayout(this);
+                  fondo.setFitsSystemWindows(true);
+                  LinearLayout col = new LinearLayout(this);
+                  col.setOrientation(LinearLayout.VERTICAL);
+                  col.setPadding(dp(16), dp(12), dp(16), dp(8));
+                  fondo.addView(col, new LinearLayout.LayoutParams(-1, -1));
+
+                  TextClock reloj = new TextClock(this);
+                  reloj.setTextSize(56);
+                  reloj.setTextColor(Color.WHITE);
+                  col.addView(reloj);
+
+                  buscar = new EditText(this);
+                  buscar.setHint("Buscar app");
+                  buscar.setSingleLine(true);
+                  buscar.setTextColor(Color.WHITE);
+                  buscar.setHintTextColor(0xCCFFFFFF);
+                  buscar.setPadding(dp(16), dp(10), dp(16), dp(10));
+                  buscar.setBackground(cristal(0x66FFFFFF, 24));
+                  col.addView(buscar);
+
+                  LinearLayout fila = new LinearLayout(this);
+                  Button voz = boton("Hablar");
+                  Button tema = boton("Cambiar tema");
+                  fila.addView(voz, new LinearLayout.LayoutParams(0, -2, 1));
+                  fila.addView(tema, new LinearLayout.LayoutParams(0, -2, 1));
+                  col.addView(fila);
+
+                  GridView rejilla = new GridView(this);
+                  rejilla.setNumColumns(4);
+                  rejilla.setVerticalSpacing(dp(14));
+                  col.addView(rejilla, new LinearLayout.LayoutParams(-1, 0, 1));
+
+                  adaptador = new BaseAdapter() {
+                      public int getCount() { return visibles.size(); }
+                      public Object getItem(int p) { return visibles.get(p); }
+                      public long getItemId(int p) { return p; }
+                      public View getView(int p, View v, ViewGroup padre) {
+                          ResolveInfo r = visibles.get(p);
+                          LinearLayout c = new LinearLayout(MainActivity.this);
+                          c.setOrientation(LinearLayout.VERTICAL);
+                          c.setGravity(Gravity.CENTER_HORIZONTAL);
+                          ImageView icono = new ImageView(MainActivity.this);
+                          icono.setImageDrawable(r.loadIcon(getPackageManager()));
+                          icono.setPadding(dp(9), dp(9), dp(9), dp(9));
+                          int tono = Math.abs(r.activityInfo.packageName.hashCode() % 360);
+                          icono.setBackground(cristal(Color.HSVToColor(new float[]{tono, 0.6f, 1f}), 18));
+                          c.addView(icono, new LinearLayout.LayoutParams(dp(60), dp(60)));
+                          TextView t = new TextView(MainActivity.this);
+                          t.setText(nombre(r));
+                          t.setTextColor(Color.WHITE);
+                          t.setTextSize(12);
+                          t.setSingleLine(true);
+                          t.setEllipsize(TextUtils.TruncateAt.END);
+                          t.setGravity(Gravity.CENTER);
+                          c.addView(t);
+                          return c;
+                      }
+                  };
+                  rejilla.setAdapter(adaptador);
+                  rejilla.setOnItemClickListener((a, v, p, id) -> abrir(visibles.get(p)));
+
+                  buscar.addTextChangedListener(new TextWatcher() {
+                      public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
+                      public void onTextChanged(CharSequence c, int a, int b, int d) { filtrar(c.toString()); }
+                      public void afterTextChanged(Editable e) {}
+                  });
+
+                  voz.setOnClickListener(v -> {
+                      try {
+                          startActivityForResult(new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                              .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                  RecognizerIntent.LANGUAGE_MODEL_FREE_FORM), 1);
+                      } catch (ActivityNotFoundException e) {
+                          Toast.makeText(this, "No hay reconocimiento de voz", Toast.LENGTH_SHORT).show();
+                      }
+                  });
+
+                  tema.setOnClickListener(v -> {
+                      SharedPreferences p = getPreferences(MODE_PRIVATE);
+                      p.edit().putInt("tema", p.getInt("tema", 0) + 1).apply();
+                      pintarTema();
+                  });
+
+                  setContentView(fondo);
+                  pintarTema();
+              }
+
+              @Override protected void onResume() {
+                  super.onResume();
+                  todas.clear();
+                  Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+                  todas.addAll(getPackageManager().queryIntentActivities(i, 0));
+                  todas.sort((a, b) -> nombre(a).compareToIgnoreCase(nombre(b)));
+                  filtrar(buscar.getText().toString());
+              }
+
+              @Override protected void onActivityResult(int codigo, int res, Intent datos) {
+                  if (codigo != 1 || res != RESULT_OK || datos == null) return;
+                  ArrayList<String> oido = datos.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+                  if (oido == null || oido.isEmpty()) return;
+                  buscar.setText(oido.get(0).toLowerCase().replaceFirst("^(abre|abrir) ", ""));
+                  if (visibles.size() == 1) abrir(visibles.get(0));
+              }
+
+              @Override public void onBackPressed() { buscar.setText(""); }
+          }
+          EOF
+      - name: Compilar
+        run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mi-launcher-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
